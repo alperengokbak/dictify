@@ -22,6 +22,7 @@ from feedback import CANCEL_SOUND, START_SOUND, STOP_SOUND, play_sound
 from filetranscribe import FileTranscribeError, transcribe_file
 from history import append_entry, clear_history, load_history
 from hotkey import HotkeyListener
+from mousebutton import MouseButtonListener
 from paste import copy_to_clipboard, paste_into_frontmost_app
 from preferences import PreferencesWindowController
 from transcribe import TranscribeError, transcribe
@@ -116,6 +117,7 @@ class DictateApp(rumps.App):
         self._samples = None
         self._option_items = {}
         self.hotkey = None
+        self.mouse = None
         self._cancel_listeners = []
         self._preferences_controller = None
         self.waveform = WaveformWindowController()
@@ -325,7 +327,26 @@ class DictateApp(rumps.App):
             )
         return HotkeyListener(combo, on_activate=self.on_hotkey)
 
+    def _build_mouse_listener(self, button):
+        if self.config.get("recording_mode", "toggle") == "push_to_talk":
+            return MouseButtonListener(button, on_down=self._on_hotkey_press, on_up=self._on_hotkey_release)
+        return MouseButtonListener(button, on_down=self.on_hotkey)
+
+    def _start_mouse_listener(self):
+        button = self.config.get("mouse_button", 0)
+        if button not in (4, 5):
+            self.mouse = None
+            return
+        self.mouse = self._build_mouse_listener(button)
+        try:
+            self.mouse.start()
+        except Exception as exc:
+            # The keyboard hotkey keeps working even if the mouse button can't be watched.
+            print(f"Dictify: mouse button {button} unavailable: {exc}", file=sys.stderr)
+            self.mouse = None
+
     def _start_hotkey_listener(self):
+        self._start_mouse_listener()
         combo = self.config.get("hotkey", DEFAULT_CONFIG["hotkey"])
         try:
             self.hotkey = self._build_hotkey_listener(combo)
@@ -353,6 +374,9 @@ class DictateApp(rumps.App):
     def _restart_hotkey_listener(self):
         if self.hotkey is not None:
             self.hotkey.stop()
+        if self.mouse is not None:
+            self.mouse.stop()
+            self.mouse = None
         self._start_hotkey_listener()
 
     def _start_cancel_listeners(self):

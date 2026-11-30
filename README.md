@@ -91,6 +91,10 @@ Default is Control+Option+Command+D (`<ctrl>+<alt>+<cmd>+<d>`) — three modifie
 
 ### Cancel a recording
 
+### Mouse button
+
+A spare mouse button can record too: **Preferences... → Mouse button → Button 4 (back)** or **Button 5 (forward)** (`"mouse_button": 4` or `5` in the config; `0` = off, the default). It follows the same Recording Mode as the hotkey: click to start and click to stop in Toggle, hold to record in Push-to-Talk. With the Accessibility permission (which pasting already needs), the click is swallowed, so a browser doesn't also go back or forward; without it, recording still works but the click also reaches the app under the pointer.
+
 Press **Escape** while recording (🔴) to cancel — the audio is discarded before it ever reaches Whisper, cleanup, the clipboard, or history. Works in both Toggle and Push-to-Talk mode; in Push-to-Talk, hold the record hotkey down and press Escape while still holding it. A distinct system sound ("Basso") plays so a cancel is unmistakable from a normal stop.
 
 Escape isn't claimed globally the way the record hotkey is — it's only registered for the few seconds a recording is actually in progress, so it behaves completely normally everywhere else (closing dialogs, exiting Vim insert mode, etc.) the rest of the time. Not configurable, and there's no menu item for it either — it's meant to be a single fast keypress while your hands are already at the keyboard mid-dictation.

@@ -42,13 +42,14 @@ import rumps
 
 import hotkey
 import whisper_models
+from mousebutton import MOUSE_BUTTONS
 from config import CONFIG_DIR, save_config
 
 WINDOW_WIDTH = 520
 MARGIN = 20
 SECTION_GAP = 14
 
-HOTKEY_SECTION_HEIGHT = 76
+HOTKEY_SECTION_HEIGHT = 108
 TRANSCRIPTION_SECTION_HEIGHT = 92
 CLEANUP_SECTION_HEIGHT = 190
 SILENCE_SECTION_HEIGHT = 100
@@ -223,16 +224,24 @@ class PreferencesWindowController(NSObject):
         content = box.contentView()
         cw = content.bounds().size.width
 
+        self._add_label(content, "Mouse button:", NSMakeRect(0, 8, 100, 18))
+        self.mouse_popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(NSMakeRect(100, 4, 200, 26), False)
+        for label in MOUSE_BUTTONS.values():
+            self.mouse_popup.addItemWithTitle_(label)
+        current = self.config.get("mouse_button", 0)
+        self.mouse_popup.selectItemAtIndex_(list(MOUSE_BUTTONS).index(current) if current in MOUSE_BUTTONS else 0)
+        content.addSubview_(self.mouse_popup)
+
         self.hotkey_display_label = self._add_label(
             content, _combo_to_display_string(self.config.get("hotkey", "")),
-            NSMakeRect(0, 4, 70, 30), font_size=20,
+            NSMakeRect(0, 36, 70, 30), font_size=20,
         )
 
-        self.hotkey_field = NSTextField.alloc().initWithFrame_(NSMakeRect(75, 8, cw - 210, 24))
+        self.hotkey_field = NSTextField.alloc().initWithFrame_(NSMakeRect(75, 40, cw - 210, 24))
         self.hotkey_field.setStringValue_(self.config.get("hotkey", ""))
         content.addSubview_(self.hotkey_field)
 
-        self.capture_button = NSButton.alloc().initWithFrame_(NSMakeRect(cw - 125, 6, 125, 28))
+        self.capture_button = NSButton.alloc().initWithFrame_(NSMakeRect(cw - 125, 38, 125, 28))
         self.capture_button.setTitle_("Set Shortcut...")
         self.capture_button.setTarget_(self)
         self.capture_button.setAction_("startHotkeyCapture:")
@@ -241,7 +250,7 @@ class PreferencesWindowController(NSObject):
         self._add_label(
             content, "Any modifier + key combo works (e.g. ⌃⌥⌘D). It's captured"
             " system-wide and never reaches other apps.",
-            NSMakeRect(0, 34, cw, 16), font_size=10,
+            NSMakeRect(0, 66, cw, 16), font_size=10,
         )
         return box
 
@@ -676,6 +685,7 @@ class PreferencesWindowController(NSObject):
         hotkey_value = str(self.hotkey_field.stringValue()).strip()
         if hotkey_value:
             self.config["hotkey"] = hotkey_value
+        self.config["mouse_button"] = list(MOUSE_BUTTONS)[max(0, self.mouse_popup.indexOfSelectedItem())]
         self.config["glossary"] = _parse_glossary_text(str(self.glossary_view.string()))
         self.config["app_profiles"] = _parse_profiles_text(str(self.profiles_view.string()))
         self.config["silence_peak_floor_dbfs"] = _parse_float_or_default(

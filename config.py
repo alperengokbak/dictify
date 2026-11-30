@@ -23,6 +23,8 @@ _HOMEBREW_BIN = _detect_homebrew_bin_dir()
 
 DEFAULT_CONFIG = {
     "hotkey": "<ctrl>+<alt>+<cmd>+<d>",
+    # A spare mouse button that also records: 0 = off, 4 = back, 5 = forward (same mode as the hotkey).
+    "mouse_button": 0,
     "whisper_binary": f"{_HOMEBREW_BIN}/whisper-cli",
     "whisper_server_binary": f"{_HOMEBREW_BIN}/whisper-server",
     "whisper_model_path": str(CONFIG_DIR / "models" / "ggml-medium.bin"),
