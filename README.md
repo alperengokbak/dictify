@@ -42,17 +42,22 @@ macOS ties permission prompts and grants (Microphone, Accessibility) to an app's
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python setup.py py2app -A
-cp -R dist/Dictify.app /Applications/Dictify.app
+./scripts/build_app.sh
+launchctl bootout gui/$(id -u)/local.dictify   # or quit Dictify from its menu
+rm -rf /Applications/Dictify.app
+mv dist/Dictify.app /Applications/Dictify.app
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.dictify.plist   # or open the app
 ```
 
 Then open `Dictify.app` from `/Applications` (findable via Spotlight/Launchpad like a normal app).
 
-The `-A` (alias mode) flag is required — it produces a bundle that references this repo's live files and `.venv` by path instead of freezing a standalone copy, so editing `dictate.py` and restarting picks up changes with no rebuild step. That also means the bundle hardcodes absolute paths back to this repo and its `.venv` (visible in `Contents/Resources/__boot__.py` if you're curious) — moving either requires rebuilding. It stays a menu-bar-only app (`LSUIElement` in its `Info.plist`) — no Dock icon, no Cmd+Tab entry, opening it just puts the 🎙 in the menu bar. It also refuses to launch a second copy if one (e.g. the LaunchAgent's) is already running.
+The app is a complete copy of the code and its packages, signed with your Apple certificate if you have one, with Hardened Runtime. That matters because macOS gives the Microphone and Accessibility permissions to the app: if it ran editable files from this folder, any program that can change those files could use the permissions. A code change therefore needs a new build. Without an Apple certificate, macOS asks for both permissions again after every build.
+
+It stays a menu-bar-only app (`LSUIElement` in its `Info.plist`) — no Dock icon, no Cmd+Tab entry, opening it just puts the 🎙 in the menu bar. It also refuses to launch a second copy if one (e.g. the LaunchAgent's) is already running.
 
 The app lives in the menu bar. Press the hotkey once to start recording, press it again to stop; the transcript is cleaned up and pasted into the frontmost app automatically. A small floating waveform indicator appears near the bottom of the screen while recording, showing your live voice level, and disappears the moment you stop — it doesn't steal keyboard focus from whatever you're dictating into.
 
-**For development only:** `.venv/bin/python dictate.py` runs it directly without building anything, which is faster to iterate with but comes with the permission caveat above — expect to grant permissions to "python3.11" instead of "Dictify" if you run it this way, and possibly not be prompted at all on a fresh machine.
+**For development only:** `.venv/bin/python dictate.py` runs the code directly. If you need a real app while working on the code, `.venv/bin/python setup.py py2app -A` builds `Dictify Dev.app`, which runs the files in this folder. It has its own bundle ID (`local.dictify.dev`) and its own permissions. Only allow it while you need it.
 
 ## Required macOS permissions
 
@@ -66,7 +71,7 @@ Grant both under System Settings > Privacy & Security. If you run Dictify via `D
 `install.sh` already offers to set this up for you (it asks the first time you run it, and silently keeps it in sync on later re-runs). To do it manually instead, install it as a per-user LaunchAgent:
 
 ```bash
-sed "s|__WORKING_DIRECTORY__|$(pwd)|" local.dictify.plist.template > ~/Library/LaunchAgents/local.dictify.plist
+sed "s|__LOG_DIR__|$HOME/Library/Logs|" local.dictify.plist.template > ~/Library/LaunchAgents/local.dictify.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.dictify.plist
 ```
 
@@ -89,11 +94,11 @@ Settings live in `~/.config/dictify/config.json` and are created with defaults o
 
 Default is Control+Option+Command+D (`<ctrl>+<alt>+<cmd>+<d>`) — three modifiers plus a key is deliberately unusual to minimize the chance of colliding with an existing app or system shortcut. The hotkey is registered with macOS's native Carbon hotkey API (`RegisterEventHotKey`), the same mechanism Spotlight and apps like Alfred and Rectangle use — it's consumed system-wide before it ever reaches the frontmost app, so unlike a plain key-event listener, nothing leaks into whatever you're typing into. That also means it needs a real, non-modifier key: exactly one of `<a>`–`<z>`, `<0>`–`<9>`, `<f1>`–`<f20>`, `<space>`, `<tab>`, `<return>`, `<escape>`, `<delete>`, or an arrow key (`<left>`/`<right>`/`<up>`/`<down>`), plus any combination of `<ctrl>`, `<alt>`, `<cmd>`, `<shift>` modifiers — modifier-only combos (e.g. just `<ctrl>+<alt>`) are no longer supported, since Carbon's hotkey manager has no way to represent them. Easiest way to set one is **Preferences... → Set Shortcut...**: hold your modifiers, press the key, done.
 
-### Cancel a recording
-
 ### Mouse button
 
 A spare mouse button can record too: **Preferences... → Mouse button → Button 4 (back)** or **Button 5 (forward)** (`"mouse_button": 4` or `5` in the config; `0` = off, the default). It follows the same Recording Mode as the hotkey: click to start and click to stop in Toggle, hold to record in Push-to-Talk. With the Accessibility permission (which pasting already needs), the click is swallowed, so a browser doesn't also go back or forward; without it, recording still works but the click also reaches the app under the pointer.
+
+### Cancel a recording
 
 Press **Escape** while recording (🔴) to cancel — the audio is discarded before it ever reaches Whisper, cleanup, the clipboard, or history. Works in both Toggle and Push-to-Talk mode; in Push-to-Talk, hold the record hotkey down and press Escape while still holding it. A distinct system sound ("Basso") plays so a cancel is unmistakable from a normal stop.
 
@@ -160,7 +165,7 @@ Anything Dictify can't determine falls back to your global settings: an app with
 
 ### History
 
-Every dictation's raw and cleaned text, with timestamp/language/style, is logged locally to `~/.config/dictify/history.jsonl` (on by default — `"history_enabled": false` in Preferences turns it off). "Show History" in the menu bar opens a readable, most-recent-first view; "Clear History" wipes it.
+Every dictation's raw and cleaned text, with timestamp/language/style, is logged locally to `~/.config/dictify/history.jsonl` (on by default — `"history_enabled": false` in Preferences turns it off). "Show History" in the menu bar opens a readable, most-recent-first view; "Clear History" wipes it, along with that view. The folder can only be opened by your own account.
 
 ### Last transcript
 
@@ -168,13 +173,15 @@ The menu bar always shows a "Last: …" item with a truncated preview of your mo
 
 ### Transcribe File...
 
-Transcribes an existing audio or video file instead of live speech — pick one from the "Transcribe File..." menu item (anything ffmpeg can decode: mp3, mp4, m4a, mov, wav, etc.). Saves a `.txt` next to the input file and opens it, and logs it to History like a normal dictation.
+Transcribes an existing audio or video file instead of live speech — pick one from the "Transcribe File..." menu item (anything ffmpeg can decode: mp3, mp4, m4a, mov, wav, etc.). Saves a `.txt` next to the input file and opens it (as `name 2.txt` if `name.txt` already exists, so no file is ever overwritten), and logs it to History like a normal dictation.
 
 ### Background transcription server
 
-Loading the Whisper model takes a second or two, and paying that on every single dictation adds up. So from your first dictation onwards, Dictify keeps a `whisper-server` process alive in the background with the model already resident — every dictation after that skips the reload. It starts on demand (nothing is running until you actually dictate), listens only on localhost port 8090, and stops itself after 10 minutes with no dictation. It's also stopped when you quit Dictify or change the Whisper model in **Preferences...**.
+Loading the Whisper model takes a second or two, and paying that on every single dictation adds up. So from your first dictation onwards, Dictify keeps a `whisper-server` process alive in the background with the model already resident — every dictation after that skips the reload. It starts on demand (nothing is running until you actually dictate), and stops itself after 10 minutes with no dictation. It's also stopped when you quit Dictify or change the Whisper model in **Preferences...**.
 
 The trade-off is memory: while that process is alive it holds the whole model, so expect roughly your model's size in extra RAM — about 1.5GB for the default `medium` model, less for the smaller ones. If you'd rather not have that sitting there between dictations, quit Dictify or just wait out the 10-minute idle timeout.
+
+Only Dictify can use the server. It listens on this Mac only, and every start gets a new random port and a new secret address, so a web page can't find it. Before sending a recording, Dictify checks that the program behind the port is the one it started itself, so no other program gets your voice. The server, `whisper-cli` and `ffmpeg` run without Dictify's Microphone and Accessibility permissions.
 
 If the server can't be started for any reason, transcription quietly falls back to the original one-shot `whisper-cli` run — you lose the speed-up, not the feature. That fallback is noted in `~/Library/Logs/dictify.err.log` if you ever want to check whether it's happening.
 

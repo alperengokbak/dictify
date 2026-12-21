@@ -1,12 +1,32 @@
-rumps>=0.4.0
-quickmachotkey>=2025.7.28,<2026  # pinned upper bound: hotkey.py imports its private _MinimalHIToolbox module, which carries no API stability promise
-py2app>=0.28  # build-time only - never imported by the running app
-sounddevice>=0.4.6
-numpy>=1.26
-requests>=2.31
-pytest>=8.0
-pyobjc-core>=12.2.1        # AppKit/Quartz bindings - preferences.py, waveform.py, paste.py, dictate.py
-pyobjc-framework-Cocoa>=12.2.1
-pyobjc-framework-Quartz>=12.2.1
-pyobjc-framework-ApplicationServices>=12.2.1
-pyobjc-framework-CoreText>=12.2.1
+# Exact versions, so every installation gets the packages Dictify was tested with.
+# Needs Python 3.11 to 3.14.
+rumps==0.4.0
+quickmachotkey==2025.7.28  # hotkey.py imports its private _MinimalHIToolbox module: test before raising
+sounddevice==0.5.5
+numpy==2.4.6
+requests==2.34.2
+pyobjc-core==12.2.1        # AppKit/Quartz bindings - preferences.py, waveform.py, paste.py, dictate.py
+pyobjc-framework-Cocoa==12.2.1
+pyobjc-framework-Quartz==12.2.1
+pyobjc-framework-ApplicationServices==12.2.1
+pyobjc-framework-CoreText==12.2.1
+
+# Build and test only
+py2app==0.28.10
+pytest==9.1.1
+
+# Needed by the packages above
+altgraph==0.17.5
+certifi==2026.7.22
+cffi==2.1.1
+charset-normalizer==3.4.9
+idna==3.18
+iniconfig==2.3.0
+macholib==1.16.4
+modulegraph==0.19.7
+packaging==26.3
+pluggy==1.6.0
+pycparser==3.0
+Pygments==2.20.0
+setuptools==80.9.0
+urllib3==2.7.0

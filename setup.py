@@ -1,26 +1,36 @@
-"""Builds Dictify.app. Must be run with the -A (alias) flag:
+"""Builds Dictify.app. Use scripts/build_app.sh, which also signs it.
 
-    .venv/bin/python setup.py py2app -A
+    python setup.py py2app       the app to install: a complete copy of the code and its packages
+    python setup.py py2app -A    "Dictify Dev": runs this folder's files directly, for development
 
-Alias mode is required, not optional - it produces a bundle that
-references this repo's live files and .venv by path instead of freezing a
-standalone copy, preserving the project's live-edit development workflow.
-Running without -A produces a full/frozen build, which is out of scope
-for this project.
+The development app has its own name and bundle ID on purpose. macOS gives the
+microphone and Accessibility permissions to an app, and an app that runs
+editable files would lend them to every program that can change those files.
 """
+import sys
+import sysconfig
+from pathlib import Path
+
 from setuptools import setup
 
-APP = ["dictate.py"]
-DATA_FILES = []
+DEV = "-A" in sys.argv or "--alias" in sys.argv
+NAME = "Dictify Dev" if DEV else "Dictify"
+
+# charset_normalizer's compiled part is a module with a generated name that py2app can't see.
+COMPILED = [p.name.split(".")[0] for p in Path(sysconfig.get_path("platlib")).glob("*__mypyc*.so")]
+
 OPTIONS = {
     "py2app": {
+        "includes": COMPILED,
         "iconfile": "assets/AppIcon.icns",
+        "packages": ["_sounddevice_data", "certifi", "charset_normalizer", "numpy"],
+        "excludes": ["pytest", "_pytest", "setuptools", "pip", "pkg_resources", "tkinter", "py2app"],
         "plist": {
-            "CFBundleName": "Dictify",
-            "CFBundleDisplayName": "Dictify",
-            "CFBundleIdentifier": "local.dictify",
-            "CFBundleShortVersionString": "1.0",
-            "CFBundleVersion": "1",
+            "CFBundleName": NAME,
+            "CFBundleDisplayName": NAME,
+            "CFBundleIdentifier": "local.dictify.dev" if DEV else "local.dictify",
+            "CFBundleShortVersionString": "1.1",
+            "CFBundleVersion": "2",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
@@ -29,9 +39,4 @@ OPTIONS = {
     }
 }
 
-setup(
-    app=APP,
-    data_files=DATA_FILES,
-    options=OPTIONS,
-    setup_requires=["py2app"],
-)
+setup(name=NAME, app=["dictate.py"], options=OPTIONS, setup_requires=["py2app"])

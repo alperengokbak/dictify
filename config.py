@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "dictify"
@@ -45,6 +46,18 @@ DEFAULT_CONFIG = {
 }
 
 
+def private_opener(path, flags):
+    """For open(..., opener=private_opener): a new file is readable by this account only."""
+    return os.open(path, flags, 0o600)
+
+
+def secure_config_dir() -> None:
+    """Dictations, settings and backups are private: other accounts on this Mac
+    can't enter the folder. Also repairs a folder made by an older version."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    CONFIG_DIR.chmod(0o700)
+
+
 def load_config() -> dict:
     if not CONFIG_PATH.exists():
         save_config(DEFAULT_CONFIG)
@@ -60,6 +73,6 @@ def load_config() -> dict:
 
 
 def save_config(cfg: dict) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(CONFIG_PATH, "w", encoding="utf-8", opener=private_opener) as f:
         json.dump(cfg, f, indent=2)

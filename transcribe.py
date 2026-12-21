@@ -1,6 +1,5 @@
 import json
 import re
-import subprocess
 import sys
 import tempfile
 import wave
@@ -8,6 +7,7 @@ from pathlib import Path
 
 import requests
 
+import spawn
 import whisper_server
 
 _LANGUAGE_NAME_TO_CODE = {"english": "en", "turkish": "tr"}
@@ -228,7 +228,7 @@ def _transcribe_via_subprocess(wav_path: str, config: dict) -> tuple[str, str]:
         if prompt:
             cmd += ["--prompt", prompt]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = spawn.run(cmd)
         except FileNotFoundError as exc:
             raise TranscribeError(f"whisper-cli binary not found: {exc}") from exc
 

@@ -29,7 +29,7 @@ def copy_to_clipboard(text: str) -> None:
     # regardless of what locale (if any) the parent process was started
     # with.
     env = {**os.environ, "LC_CTYPE": "UTF-8"}
-    subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, env=env)
+    subprocess.run(["/usr/bin/pbcopy"], input=text.encode("utf-8"), check=True, env=env)
 
 
 def paste_into_frontmost_app(delay_s: float = 0.05) -> None:

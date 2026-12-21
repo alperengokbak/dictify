@@ -66,3 +66,16 @@ def test_undecodable_config_falls_back_to_defaults(tmp_path, monkeypatch):
     cfg = config_module.load_config()
 
     assert cfg == config_module.DEFAULT_CONFIG
+
+
+def test_config_folder_and_file_are_private(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "dictify"
+    cfg_dir.mkdir(mode=0o755)  # as older versions made it
+    monkeypatch.setattr(config_module, "CONFIG_DIR", cfg_dir)
+    monkeypatch.setattr(config_module, "CONFIG_PATH", cfg_dir / "config.json")
+
+    config_module.secure_config_dir()
+    config_module.save_config(config_module.DEFAULT_CONFIG)
+
+    assert cfg_dir.stat().st_mode & 0o777 == 0o700
+    assert (cfg_dir / "config.json").stat().st_mode & 0o777 == 0o600

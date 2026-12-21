@@ -8,8 +8,6 @@
     <array>
         <string>/Applications/Dictify.app/Contents/MacOS/Dictify</string>
     </array>
-    <key>WorkingDirectory</key>
-    <string>__WORKING_DIRECTORY__</string>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>

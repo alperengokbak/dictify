@@ -17,10 +17,10 @@ from AppKit import (
 
 from audio import is_silent, record, save_wav
 from cleanup import CleanupError, clean_transcript
-from config import DEFAULT_CONFIG, load_config, save_config
+from config import DEFAULT_CONFIG, load_config, save_config, secure_config_dir
 from feedback import CANCEL_SOUND, START_SOUND, STOP_SOUND, play_sound
-from filetranscribe import FileTranscribeError, transcribe_file
-from history import append_entry, clear_history, load_history
+from filetranscribe import FileTranscribeError, save_transcript, transcribe_file
+from history import append_entry, clear_history, load_history, write_view
 from hotkey import HotkeyListener
 from mousebutton import MouseButtonListener
 from paste import copy_to_clipboard, paste_into_frontmost_app
@@ -251,9 +251,8 @@ class DictateApp(rumps.App):
             final_text = self._clean_with_fallback(raw_text, self.config, language=language)
             self._update_last_transcript_item(final_text)
 
-            output_path = Path(input_path).with_suffix(".txt")
-            output_path.write_text(final_text, encoding="utf-8")
-            subprocess.run(["open", str(output_path)])
+            output_path = save_transcript(input_path, final_text)
+            subprocess.run(["/usr/bin/open", str(output_path)])
             rumps.notification("Dictify", "File transcribed", f"Saved to {output_path.name}")
 
             self._record_history(raw_text, final_text, language, self.config)
@@ -277,9 +276,7 @@ class DictateApp(rumps.App):
             lines.append(entry.get("final_text", ""))
             lines.append("")
 
-        history_view_path = Path(tempfile.gettempdir()) / "dictify-history.txt"
-        history_view_path.write_text("\n".join(lines), encoding="utf-8")
-        subprocess.run(["open", str(history_view_path)])
+        subprocess.run(["/usr/bin/open", str(write_view("\n".join(lines)))])
 
     def _clear_history(self, sender):
         clear_history()
@@ -530,6 +527,8 @@ def main():
     if not _acquire_singleton_lock(LOCK_PATH):
         print(f"Another Dictify instance holds {LOCK_PATH}; exiting.", file=sys.stderr)
         return
+    secure_config_dir()
+    whisper_server.stop_leftover()
     # rumps never sets this itself. Harmless no-op when launched from
     # Dictify.app (which has a real Info.plist with LSUIElement), but still
     # required when run directly as `.venv/bin/python dictate.py` - without

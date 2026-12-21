@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -15,7 +16,19 @@ MODEL_LABELS = {
     "large-v3": "Large (2.9 GB)",
 }
 
-_MODEL_URL_TEMPLATE = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{size}.bin"
+# A fixed revision with the SHA-256 Hugging Face lists for each file. A download
+# that differs is thrown away. install.sh has the same two values for "medium".
+_MODEL_URL_TEMPLATE = (
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
+    "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-{size}.bin"
+)
+MODEL_SHA256 = {
+    "tiny": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    "base": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    "small": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "medium": "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+    "large-v3": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+}
 
 
 def model_path_for_size(size: str, models_dir: Path) -> Path:
@@ -65,13 +78,17 @@ def download_model(
         response.raise_for_status()
         total = int(response.headers.get("content-length", 0))
         downloaded = 0
+        digest = hashlib.sha256()
         with open(part_path, "wb") as f:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 f.write(chunk)
+                digest.update(chunk)
                 downloaded += len(chunk)
                 on_progress(downloaded, total)
         if total and downloaded != total:
             raise OSError(f"truncated download: got {downloaded} of {total} bytes")
+        if digest.hexdigest() != MODEL_SHA256[size]:
+            raise OSError("the file is not the expected model (SHA-256 differs)")
         part_path.rename(dest)
         return dest
     except Exception as exc:

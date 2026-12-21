@@ -30,9 +30,9 @@ def test_parse_whisper_json_joins_multiple_segments():
     assert lang == "tr"
 
 
-@patch("transcribe.subprocess.run", side_effect=FileNotFoundError("no such file"))
+@patch("transcribe.spawn.run", side_effect=FileNotFoundError("no such file"))
 def test_transcribe_via_subprocess_raises_transcribe_error_when_binary_missing(mock_run):
-    # subprocess.run raises FileNotFoundError (not TranscribeError) when the
+    # spawn.run raises FileNotFoundError (not TranscribeError) when the
     # whisper-cli binary itself doesn't exist - this must not escape as a
     # bare FileNotFoundError.
     with pytest.raises(transcribe.TranscribeError):
@@ -40,7 +40,7 @@ def test_transcribe_via_subprocess_raises_transcribe_error_when_binary_missing(m
 
 
 def _fake_run_writing(content_writer):
-    def fake_run(cmd, capture_output, text):
+    def fake_run(cmd):
         out_prefix = cmd[cmd.index("-of") + 1]
         content_writer(out_prefix + ".json")
         return MagicMock(returncode=0, stderr="")
@@ -50,7 +50,7 @@ def _fake_run_writing(content_writer):
 
 def test_transcribe_via_subprocess_raises_transcribe_error_on_malformed_output_json():
     fake_run = _fake_run_writing(lambda path: Path(path).write_text("{not valid json"))
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         with pytest.raises(transcribe.TranscribeError):
             transcribe._transcribe_via_subprocess("/tmp/some.wav", CONFIG)
 
@@ -63,13 +63,13 @@ def test_transcribe_via_subprocess_raises_transcribe_error_on_segment_missing_te
             )
 
     fake_run = _fake_run_writing(write_bad_segment)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         with pytest.raises(transcribe.TranscribeError):
             transcribe._transcribe_via_subprocess("/tmp/some.wav", CONFIG)
 
 
 def _fake_run_capturing_cmd(captured, content_writer):
-    def fake_run(cmd, capture_output, text):
+    def fake_run(cmd):
         captured.append(cmd)
         out_prefix = cmd[cmd.index("-of") + 1]
         content_writer(out_prefix + ".json")
@@ -86,7 +86,7 @@ def _write_minimal_output(path):
 def test_transcribe_via_subprocess_defaults_to_auto_language_when_not_configured():
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe._transcribe_via_subprocess("/tmp/some.wav", CONFIG)
     cmd = captured[0]
     assert cmd[cmd.index("-l") + 1] == "auto"
@@ -96,7 +96,7 @@ def test_transcribe_via_subprocess_uses_configured_language_override():
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
     config_with_language = dict(CONFIG, language="tr")
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe._transcribe_via_subprocess("/tmp/some.wav", config_with_language)
     cmd = captured[0]
     assert cmd[cmd.index("-l") + 1] == "tr"
@@ -105,7 +105,7 @@ def test_transcribe_via_subprocess_uses_configured_language_override():
 def test_transcribe_via_subprocess_omits_prompt_flag_when_glossary_empty():
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe._transcribe_via_subprocess("/tmp/some.wav", CONFIG)
     cmd = captured[0]
     assert "--prompt" not in cmd
@@ -115,7 +115,7 @@ def test_transcribe_via_subprocess_passes_glossary_as_prompt_hint():
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
     config_with_glossary = dict(CONFIG, glossary=["Kubernetes", "PyQt", "Grafana"])
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe._transcribe_via_subprocess("/tmp/some.wav", config_with_glossary)
     cmd = captured[0]
     prompt_value = cmd[cmd.index("--prompt") + 1]
@@ -244,7 +244,7 @@ def test_transcribe_dispatches_to_server_when_available(tmp_path, monkeypatch):
     wav_path = tmp_path / "some.wav"
     wav_path.write_bytes(b"fake wav data")
     monkeypatch.setattr(whisper_server, "ensure_running", lambda config: "http://127.0.0.1:8090")
-    with patch("transcribe.subprocess.run") as mock_run, patch(
+    with patch("transcribe.spawn.run") as mock_run, patch(
         "transcribe.requests.post",
         return_value=_fake_post_response(
             {
@@ -270,7 +270,7 @@ def test_transcribe_falls_back_to_subprocess_when_server_unavailable(tmp_path, m
     monkeypatch.setattr(whisper_server, "ensure_running", _raise_server_error)
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(str(wav_path), CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -286,7 +286,7 @@ def test_transcribe_falls_back_to_subprocess_when_server_request_fails(tmp_path,
     with patch(
         "transcribe.requests.post",
         side_effect=requests.exceptions.ConnectionError("reset"),
-    ), patch("transcribe.subprocess.run", side_effect=fake_run):
+    ), patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(str(wav_path), CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -308,7 +308,7 @@ def test_transcribe_falls_back_to_subprocess_when_server_response_is_malformed(
 
     with patch(
         "transcribe.requests.post", return_value=malformed_resp
-    ), patch("transcribe.subprocess.run", side_effect=fake_run):
+    ), patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(str(wav_path), CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -334,7 +334,7 @@ def test_transcribe_falls_back_to_subprocess_on_key_error_from_server_path(
 
     with patch(
         "transcribe.requests.post", return_value=key_error_resp
-    ), patch("transcribe.subprocess.run", side_effect=fake_run):
+    ), patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(str(wav_path), CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -355,7 +355,7 @@ def test_transcribe_falls_back_to_subprocess_when_server_payload_is_not_a_dict(
 
     with patch(
         "transcribe.requests.post", return_value=_fake_post_response(["unexpected", "list"])
-    ), patch("transcribe.subprocess.run", side_effect=fake_run):
+    ), patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(str(wav_path), CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -441,7 +441,7 @@ def test_transcribe_falls_back_to_subprocess_when_the_wav_cannot_be_opened(
     monkeypatch.setattr(whisper_server, "ensure_running", lambda config: "http://127.0.0.1:8090")
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         text, language = transcribe.transcribe(missing_wav, CONFIG)
     assert text == "hi"
     assert language == "en"
@@ -460,7 +460,7 @@ def test_transcribe_prints_a_diagnostic_before_falling_back(tmp_path, monkeypatc
     monkeypatch.setattr(whisper_server, "ensure_running", _raise_server_error)
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe.transcribe(str(wav_path), CONFIG)
 
     stderr = capsys.readouterr().err
@@ -693,7 +693,7 @@ def test_subprocess_path_skips_the_glossary_prompt_for_short_clips(tmp_path):
     _write_wav(wav_path, duration_secs=1.0)
     captured = []
     fake_run = _fake_run_capturing_cmd(captured, _write_minimal_output)
-    with patch("transcribe.subprocess.run", side_effect=fake_run):
+    with patch("transcribe.spawn.run", side_effect=fake_run):
         transcribe._transcribe_via_subprocess(str(wav_path), GLOSSARY_CONFIG)
     assert "--prompt" not in captured[0]
 

@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -44,8 +45,9 @@ class _FakeResponse:
         yield from self._chunks
 
 
-def test_download_model_success_writes_file_and_reports_progress(tmp_path):
+def test_download_model_success_writes_file_and_reports_progress(tmp_path, monkeypatch):
     chunks = [b"a" * 10, b"b" * 10, b"c" * 5]
+    monkeypatch.setitem(whisper_models.MODEL_SHA256, "tiny", hashlib.sha256(b"".join(chunks)).hexdigest())
     total = sum(len(c) for c in chunks)
 
     def fake_get(url, stream, timeout):
@@ -95,3 +97,20 @@ def test_download_model_exception_mid_stream_cleans_up_and_raises(tmp_path):
 def test_download_model_unknown_size_raises_value_error(tmp_path):
     with pytest.raises(ValueError):
         whisper_models.download_model("huge", tmp_path, lambda d, t: None)
+
+
+def test_download_model_rejects_a_file_with_another_hash(tmp_path):
+    def fake_get(url, stream, timeout):
+        return _FakeResponse([b"not the model"], headers={"content-length": "13"})
+
+    with pytest.raises(whisper_models.ModelDownloadError, match="SHA-256"):
+        whisper_models.download_model("tiny", tmp_path, lambda d, t: None, _get=fake_get)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_every_model_has_a_hash_and_install_sh_uses_the_same():
+    assert set(whisper_models.MODEL_SHA256) == set(whisper_models.MODEL_SIZE_ORDER)
+    installer = (Path(__file__).parent.parent / "install.sh").read_text(encoding="utf-8")
+    assert whisper_models.MODEL_SHA256["medium"] in installer
+    assert whisper_models._MODEL_URL_TEMPLATE.format(size="medium") in installer
