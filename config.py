@@ -28,7 +28,7 @@ DEFAULT_CONFIG = {
     "mouse_button": 0,
     "whisper_binary": f"{_HOMEBREW_BIN}/whisper-cli",
     "whisper_server_binary": f"{_HOMEBREW_BIN}/whisper-server",
-    "whisper_model_path": str(CONFIG_DIR / "models" / "ggml-medium.bin"),
+    "whisper_model_path": str(CONFIG_DIR / "models" / "ggml-large-v3-turbo-q8_0.bin"),
     "ffmpeg_binary": f"{_HOMEBREW_BIN}/ffmpeg",
     "ollama_url": "http://localhost:11434",
     "ollama_model": "qwen2.5:3b",

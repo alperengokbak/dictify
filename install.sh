@@ -15,14 +15,14 @@ brew services start ollama
 echo "==> Pulling local cleanup model (qwen2.5:3b)"
 ollama pull qwen2.5:3b
 
-echo "==> Downloading the Whisper medium multilingual model"
+echo "==> Downloading the Whisper large-v3-turbo multilingual model"
 MODEL_DIR="$HOME/.config/dictify/models"
 mkdir -p "$MODEL_DIR"
 chmod 700 "$HOME/.config/dictify"
-MODEL_PATH="$MODEL_DIR/ggml-medium.bin"
+MODEL_PATH="$MODEL_DIR/ggml-large-v3-turbo-q8_0.bin"
 # Same revision and SHA-256 as in whisper_models.py.
-MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium.bin"
-MODEL_SHA256="6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208"
+MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin"
+MODEL_SHA256="317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
 if [ ! -f "$MODEL_PATH" ]; then
   curl -fL -o "$MODEL_PATH.part" "$MODEL_URL"
   if ! echo "$MODEL_SHA256  $MODEL_PATH.part" | shasum -a 256 -c - >/dev/null; then

@@ -32,7 +32,7 @@ Everything below is reference detail for each of these steps.
 ./install.sh
 ```
 
-This installs `whisper-cpp`, `ollama`, and `portaudio` via Homebrew, starts the Ollama service, pulls the `qwen2.5:3b` cleanup model, downloads the Whisper medium multilingual model, sets up a Python virtualenv with the required packages, builds `Dictify.app` and installs it to `/Applications`, and offers to set up launch-at-login. You don't need to separately do the manual build/install/launch-agent steps documented below — this one script does all of it.
+This installs `whisper-cpp`, `ollama`, and `portaudio` via Homebrew, starts the Ollama service, pulls the `qwen2.5:3b` cleanup model, downloads the Whisper large-v3-turbo multilingual model, sets up a Python virtualenv with the required packages, builds `Dictify.app` and installs it to `/Applications`, and offers to set up launch-at-login. You don't need to separately do the manual build/install/launch-agent steps documented below — this one script does all of it.
 
 ## Run
 
@@ -62,7 +62,7 @@ The app lives in the menu bar. Press the hotkey once to start recording, press i
 ## Required macOS permissions
 
 - **Microphone** — needed to record audio.
-- **Accessibility** — needed for simulating the paste keystroke into the frontmost app. Without Accessibility access, the simulated paste silently does nothing even though recording, transcription, and cleanup all still succeed — you'll get a correct transcript on the clipboard with no visible error, so if pasting never happens, check this first. (The global hotkey itself is registered via macOS's native Carbon hotkey API and does not need Accessibility access.)
+- **Accessibility** (macOS 27.3 and later: **System & App Protection Override**) — on macOS 27.3 and later you add it yourself: System Settings → Privacy & Security → System & App Protection Override → **+** → Dictify, then allow it for all apps, because Dictify pastes into whichever app is in front. It is needed for simulating the paste keystroke into the frontmost app. Without Accessibility access, the simulated paste silently does nothing even though recording, transcription, and cleanup all still succeed — you'll get a correct transcript on the clipboard with no visible error, so if pasting never happens, check this first. (The global hotkey itself is registered via macOS's native Carbon hotkey API and does not need Accessibility access.)
 
 Grant both under System Settings > Privacy & Security. If you run Dictify via `Dictify.app` (directly or through the LaunchAgent), grant permission to "Dictify" itself — it's a real app bundle with its own identity, not a bare interpreter, so the permission entry is named "Dictify" rather than "python3.11".
 
@@ -179,7 +179,7 @@ Transcribes an existing audio or video file instead of live speech — pick one 
 
 Loading the Whisper model takes a second or two, and paying that on every single dictation adds up. So from your first dictation onwards, Dictify keeps a `whisper-server` process alive in the background with the model already resident — every dictation after that skips the reload. It starts on demand (nothing is running until you actually dictate), and stops itself after 10 minutes with no dictation. It's also stopped when you quit Dictify or change the Whisper model in **Preferences...**.
 
-The trade-off is memory: while that process is alive it holds the whole model, so expect roughly your model's size in extra RAM — about 1.5GB for the default `medium` model, less for the smaller ones. If you'd rather not have that sitting there between dictations, quit Dictify or just wait out the 10-minute idle timeout.
+The trade-off is memory: while that process is alive it holds the whole model, so expect roughly your model's size in extra RAM — about 1GB for the default turbo model. If you'd rather not have that sitting there between dictations, quit Dictify or just wait out the 10-minute idle timeout.
 
 Only Dictify can use the server. It listens on this Mac only, and every start gets a new random port and a new secret address, so a web page can't find it. Before sending a recording, Dictify checks that the program behind the port is the one it started itself, so no other program gets your voice. The server, `whisper-cli` and `ffmpeg` run without Dictify's Microphone and Accessibility permissions.
 

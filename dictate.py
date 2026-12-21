@@ -29,6 +29,7 @@ from transcribe import TranscribeError, transcribe
 from waveform import WaveformWindowController
 import appcontext
 import hotkey
+import permissions
 import whisper_server
 
 IDLE_TITLE = "🎙"
@@ -155,6 +156,7 @@ class DictateApp(rumps.App):
         self._refresh_all_checkmarks()
 
         self._start_hotkey_listener()
+        self._watch_accessibility()
 
     def _seed_last_transcript_item(self):
         try:
@@ -341,6 +343,25 @@ class DictateApp(rumps.App):
             # The keyboard hotkey keeps working even if the mouse button can't be watched.
             print(f"Dictify: mouse button {button} unavailable: {exc}", file=sys.stderr)
             self.mouse = None
+
+    def _watch_accessibility(self):
+        """Asks for the permission when it is missing (after an install, or when
+        macOS forgot it) and starts using it as soon as the user switches it on."""
+        self._accessibility_timer = None
+        if permissions.accessibility_granted(ask=True):
+            return
+        print("Dictify: waiting for the Accessibility permission (System Settings > Privacy & Security > System & App Protection Override on macOS 27.3 and later)", file=sys.stderr)
+        self._accessibility_timer = rumps.Timer(self._check_accessibility, 2)
+        self._accessibility_timer.start()
+
+    def _check_accessibility(self, timer):
+        if self.state != "idle" or not permissions.accessibility_granted():
+            return
+        timer.stop()
+        print("Dictify: Accessibility permission granted", file=sys.stderr)
+        # Until now the mouse button also reached the app under the pointer
+        # (a terminal then changes its tab). Start it again, now blocking.
+        self._restart_hotkey_listener()
 
     def _start_hotkey_listener(self):
         self._start_mouse_listener()

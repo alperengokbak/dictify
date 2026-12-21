@@ -586,3 +586,51 @@ def test_resolve_effective_config_falls_back_when_lookup_fails(monkeypatch):
     })
 
     assert app._resolve_effective_config() is app.config
+
+
+class _FakeTimer:
+    made = []
+
+    def __init__(self, callback, interval):
+        self.callback, self.running = callback, False
+        _FakeTimer.made.append(self)
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+
+def test_accessibility_is_asked_for_and_used_once_granted(monkeypatch):
+    """After an install Dictify was missing from the Accessibility list, and the
+    record mouse button also changed the terminal's tab."""
+    _FakeTimer.made = []
+    asked, granted, restarts = [], [False], []
+    monkeypatch.setattr(dictate.rumps, "Timer", _FakeTimer)
+    monkeypatch.setattr(dictate.permissions, "accessibility_granted",
+                        lambda ask=False: asked.append(ask) or granted[0])
+    app = _bare_app()
+    app.state = "idle"
+    app._restart_hotkey_listener = lambda: restarts.append(True)
+
+    app._watch_accessibility()
+    timer = _FakeTimer.made[0]
+    timer.callback(timer)
+    assert asked == [True, False] and timer.running and restarts == []
+
+    granted[0] = True
+    app.state = "recording"  # never swap the listeners in the middle of a recording
+    timer.callback(timer)
+    assert timer.running and restarts == []
+    app.state = "idle"
+    timer.callback(timer)
+    assert not timer.running and restarts == [True]
+
+
+def test_no_accessibility_timer_when_already_granted(monkeypatch):
+    _FakeTimer.made = []
+    monkeypatch.setattr(dictate.rumps, "Timer", _FakeTimer)
+    monkeypatch.setattr(dictate.permissions, "accessibility_granted", lambda ask=False: True)
+    _bare_app()._watch_accessibility()
+    assert _FakeTimer.made == []

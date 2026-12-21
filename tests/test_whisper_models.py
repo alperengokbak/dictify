@@ -112,5 +112,5 @@ def test_download_model_rejects_a_file_with_another_hash(tmp_path):
 def test_every_model_has_a_hash_and_install_sh_uses_the_same():
     assert set(whisper_models.MODEL_SHA256) == set(whisper_models.MODEL_SIZE_ORDER)
     installer = (Path(__file__).parent.parent / "install.sh").read_text(encoding="utf-8")
-    assert whisper_models.MODEL_SHA256["medium"] in installer
-    assert whisper_models._MODEL_URL_TEMPLATE.format(size="medium") in installer
+    assert whisper_models.MODEL_SHA256["large-v3-turbo-q8_0"] in installer
+    assert whisper_models._MODEL_URL_TEMPLATE.format(size="large-v3-turbo-q8_0") in installer
