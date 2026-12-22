@@ -140,7 +140,9 @@ def _glossary_prompt(wav_path: str, config: dict) -> str | None:
     duration = _wav_duration_secs(wav_path)
     if duration is not None and duration < GLOSSARY_PROMPT_MIN_SECS:
         return None
-    return ", ".join(glossary)
+    # Whisper copies the style of the prompt: without the full stop at the end it
+    # left out full stops in the text too (20 of 24 written, with it all 24).
+    return ", ".join(glossary) + "."
 
 
 def _is_glossary_echo(text: str, glossary) -> bool:

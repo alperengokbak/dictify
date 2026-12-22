@@ -780,3 +780,11 @@ def test_subprocess_path_runs_again_in_turkish_when_the_language_is_neither(tmp_
 ])
 def test_the_subtitle_credit_whisper_writes_for_noise_is_dropped(text, expected):
     assert transcribe._join_segment_text([{"text": f" {text}"}]) == expected
+
+
+def test_the_glossary_prompt_ends_with_a_full_stop(tmp_path):
+    # Without it Whisper leaves out full stops in the transcript.
+    _result, sent = _run_server(
+        tmp_path, [_server_payload("Open Xcode.", "english", 0.95)], config=GLOSSARY_CONFIG
+    )
+    assert sent[0]["prompt"] == "Claude Code, Xcode, SwiftUI, Jürgen Müller."
