@@ -354,3 +354,42 @@ def test_strip_added_markdown_still_unwraps_normal_emphasis():
     assert cleanup._strip_added_markdown("a **bold** word", "a bold word") == "a bold word"
     assert cleanup._strip_added_markdown("the `.md` file", "the .md file") == "the .md file"
     assert cleanup._strip_added_markdown("**Whole thing.**", "whole thing") == "Whole thing."
+
+
+# --- Turkish never goes to the model (2026-12-22) ---------------------------
+# Measured: given 36 correct Turkish texts, qwen2.5:3b changed the words of 14,
+# "şaşırtmamalı" (should not surprise) even became "şaşırtmalı" (should
+# surprise). It changed 1 of 24 English texts.
+
+
+@patch("cleanup.requests.post")
+def test_turkish_is_never_sent_to_the_model(mock_post):
+    text = "Bu bizi şaşırtmamalı. Meeting'den sonra mail atarım."
+    for style in ("default", "professional", "casual"):
+        assert cleanup.clean_transcript(text, dict(CONFIG, style=style), language="tr") == text
+    mock_post.assert_not_called()
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("Iıı, bugün çalıştım.", "Bugün çalıştım."),
+    ("Bugün, ııı, okula gittim.", "Bugün, okula gittim."),
+    ("Bugün eee okula gittim.", "Bugün okula gittim."),
+    ("Hmm, iyi fikir.", "İyi fikir."),
+    ("Okula gittim, ee.", "Okula gittim."),
+    # Real words and numerals stay.
+    ("II. Dünya Savaşı'nı okuyorum.", "II. Dünya Savaşı'nı okuyorum."),
+    ("Şu şey nerede, hani dünkü?", "Şu şey nerede, hani dünkü?"),
+    ("E-posta attım. iPhone aldım.", "E-posta attım. iPhone aldım."),
+])
+def test_turkish_hesitation_sounds_are_removed(raw, expected):
+    assert cleanup.clean_transcript(raw, CONFIG, language="tr") == expected
+
+
+def test_turkish_that_is_only_a_hesitation_sound_is_kept():
+    assert cleanup.clean_transcript("Hmm.", CONFIG, language="tr") == "Hmm."
+
+
+@patch("cleanup.requests.post")
+def test_clean_transcript_strips_separator_lines_the_model_added(mock_post):
+    mock_post.return_value = Mock(json=lambda: {"response": "---\nHello there.\n---"})
+    assert cleanup.clean_transcript("hello there", CONFIG, language="en") == "Hello there."

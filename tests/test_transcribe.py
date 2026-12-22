@@ -1,4 +1,5 @@
 import json
+import subprocess
 import wave
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -191,7 +192,7 @@ def test_transcribe_via_server_joins_segments_instead_of_using_raw_text_field(tm
     )
 
 
-def test_transcribe_via_server_passes_through_unknown_language_lowercased(tmp_path):
+def test_transcribe_via_server_reports_the_language_that_was_chosen(tmp_path):
     # An explicitly chosen language is trusted as-is; only "auto" detections
     # are narrowed to English/Turkish (see the language-resolution tests).
     wav_path = tmp_path / "some.wav"
@@ -205,7 +206,7 @@ def test_transcribe_via_server_passes_through_unknown_language_lowercased(tmp_pa
         _text, language = transcribe._transcribe_via_server(
             str(wav_path), "http://127.0.0.1:8090", dict(CONFIG, language="fr")
         )
-    assert language == "french"
+    assert language == "fr"
 
 
 def test_transcribe_via_server_omits_prompt_field_when_glossary_empty(tmp_path):
@@ -582,9 +583,9 @@ def test_transcribe_keeps_parentheses_that_are_part_of_real_speech(tmp_path):
 
 @pytest.fixture(autouse=True)
 def _reset_remembered_language():
-    transcribe._last_confident_language = None
+    transcribe._last_language = "en"
     yield
-    transcribe._last_confident_language = None
+    transcribe._last_language = "en"
 
 
 def _server_payload(text, language, probability=None, probabilities=None):
@@ -609,50 +610,52 @@ def _run_server(tmp_path, responses, config=CONFIG, duration_secs=5):
     return result, [c.kwargs["data"] for c in mock_post.call_args_list]
 
 
-def test_confident_turkish_detection_is_accepted_without_a_rerun(tmp_path):
+def test_a_right_first_guess_needs_one_request(tmp_path):
+    transcribe._last_language = "tr"
     (text, language), sent = _run_server(
         tmp_path, [_server_payload("Bunu bir daha dinleyelim.", "turkish", 0.99)]
     )
     assert (text, language) == ("Bunu bir daha dinleyelim.", "tr")
-    assert len(sent) == 1
+    assert [s["language"] for s in sent] == ["tr"]
+    assert "no_language_probabilities" not in sent[0]
 
 
-def test_detection_outside_english_and_turkish_is_rerun_in_the_likelier_of_the_two(tmp_path):
+def test_a_wrong_first_guess_is_transcribed_again_in_the_detected_language(tmp_path):
+    first = _server_payload("Let's listen to this again.", "english", 0.99)
+    first["detected_language"] = "turkish"  # "language" is only what we asked for
     (text, language), sent = _run_server(
-        tmp_path,
-        [
-            _server_payload("Sáv, takže krede.", "czech", 0.4,
-                            {"cs": 0.4, "tr": 0.3, "en": 0.1}),
-            _server_payload("Tamam, teşekkürler.", "turkish"),
-        ],
+        tmp_path, [first, _server_payload("Bunu bir daha dinleyelim.", "turkish")]
     )
-    assert (text, language) == ("Tamam, teşekkürler.", "tr")
-    assert sent[1]["language"] == "tr"
+    assert (text, language) == ("Bunu bir daha dinleyelim.", "tr")
+    assert [s["language"] for s in sent] == ["en", "tr"]
+    assert sent[1]["no_language_probabilities"] == "true"
+    assert transcribe._last_language == "tr"
 
 
-def test_low_confidence_detection_falls_back_to_the_last_confidently_spoken_language(tmp_path):
-    _run_server(tmp_path, [_server_payload("Yarın okula gideceğim.", "turkish", 0.99)])
-    (text, language), sent = _run_server(
-        tmp_path,
-        [
-            _server_payload("Amidst.", "english", 0.66, {"en": 0.66, "tr": 0.01}),
-            _server_payload("Evet.", "turkish"),
-        ],
-    )
-    assert (text, language) == ("Evet.", "tr")
-    assert sent[1]["language"] == "tr"
+# Real numbers from the detector (2026-12-22), all short clips.
+@pytest.mark.parametrize("last", ["en", "tr"])
+@pytest.mark.parametrize("detected, probability, odds, expected", [
+    ("english", 0.20, {"en": 0.204, "tr": 0.034}, "tr"),  # "Evet.", was "Amen."
+    ("russian", 0.71, {"en": 0.019, "tr": 0.018}, "tr"),  # "Tamam."
+    ("english", 0.60, {"en": 0.596, "tr": 0.007}, "en"),  # "Sure."
+    ("english", 0.51, {"en": 0.509, "tr": 0.020}, "en"),  # "Okay, thank you."
+    ("czech", 0.40, {}, "en"),
+])
+def test_an_unsure_detection_does_not_depend_on_the_language_spoken_before(
+    tmp_path, last, detected, probability, odds, expected
+):
+    transcribe._last_language = last
+    first = _server_payload("first", detected, probability, odds)
+    (_text, language), _sent = _run_server(tmp_path, [first, _server_payload("second", expected)])
+    assert language == expected
 
 
-def test_low_confidence_with_no_history_uses_the_likelier_of_english_and_turkish(tmp_path):
+def test_a_long_recording_is_not_transcribed_twice_for_a_wrong_guess(tmp_path):
     (_text, language), sent = _run_server(
-        tmp_path,
-        [
-            _server_payload("Okay.", "english", 0.7, {"en": 0.7, "tr": 0.05}),
-            _server_payload("Okay.", "english"),
-        ],
+        tmp_path, [_server_payload("Uzun bir ders.", "turkish", 0.99)], duration_secs=31
     )
-    assert language == "en"
-    assert sent[1]["language"] == "en"
+    assert language == "tr"
+    assert [s["language"] for s in sent] == ["auto"]
 
 
 def test_an_explicitly_chosen_language_is_never_rerun(tmp_path):
@@ -663,6 +666,7 @@ def test_an_explicitly_chosen_language_is_never_rerun(tmp_path):
     )
     assert language == "tr"
     assert len(sent) == 1
+    assert sent[0]["no_language_probabilities"] == "true"
 
 
 # --- Glossary prompt leaking into short clips (2026-09-22) -----------------
@@ -674,7 +678,7 @@ GLOSSARY_CONFIG = dict(CONFIG, glossary=["Claude Code", "Xcode", "SwiftUI", "Jü
 
 def test_glossary_prompt_is_skipped_for_clips_under_two_seconds(tmp_path):
     _result, sent = _run_server(
-        tmp_path, [_server_payload("Tamam.", "turkish", 0.95)],
+        tmp_path, [_server_payload("Okay.", "english", 0.95)],
         config=GLOSSARY_CONFIG, duration_secs=1.7,
     )
     assert "prompt" not in sent[0]
@@ -748,3 +752,31 @@ def test_a_segment_without_a_leading_space_continues_the_previous_word(tmp_path)
         "Yarın sabah okula gideceğim ve dersten sonra kütüphaneye uğrayacağım. "
         "Sonra eve döneceğim."
     )
+
+
+def test_subprocess_path_runs_again_in_turkish_when_the_language_is_neither(tmp_path):
+    # Short Turkish is often taken for Russian, short English is not.
+    wav_path = tmp_path / "short.wav"
+    _write_wav(wav_path, duration_secs=1.0)
+    used = []
+
+    def fake_run(cmd, **_kwargs):
+        used.append(cmd[cmd.index("-l") + 1])
+        language, text = ("ru", "Тамам.") if used[-1] == "auto" else ("tr", "Tamam.")
+        Path(cmd[cmd.index("-of") + 1] + ".json").write_text(
+            json.dumps({"result": {"language": language}, "transcription": [{"text": text}]}),
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    with patch("transcribe.spawn.run", side_effect=fake_run):
+        result = transcribe._transcribe_via_subprocess(str(wav_path), CONFIG)
+    assert result == ("Tamam.", "tr")
+    assert used == ["auto", "tr"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Altyazı M.K.", ""), ("Altyazı M.", ""), ("Altyazı ekle.", "Altyazı ekle."),
+])
+def test_the_subtitle_credit_whisper_writes_for_noise_is_dropped(text, expected):
+    assert transcribe._join_segment_text([{"text": f" {text}"}]) == expected

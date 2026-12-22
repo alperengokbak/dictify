@@ -72,6 +72,34 @@ def _strip_added_markdown(cleaned: str, raw_text: str) -> str:
     return cleaned
 
 
+# The prompt puts the transcript between "---" lines and the model sometimes
+# copies them into its answer.
+_SEPARATOR_EDGES_RE = re.compile(r"\A(?:-{3,}\s*\n)+|(?:\n\s*-{3,})+\Z")
+
+# Turkish hesitation sounds: "ııı", "eee", "hmm". Capital "II" stays, it is a
+# numeral. "şey", "yani" and "hani" stay too: they are often real words.
+_TURKISH_HESITATION_RE = re.compile(r"(,?\s*)\b(?:[Iı]ı+|[Ee]e+|[Hh]m+)\b(?:,|\.{3}|…)?(?!['’-])")
+
+
+def _clean_turkish(raw_text: str) -> str:
+    """Turkish cleanup without the model. The small local model damages correct
+    Turkish: in a test it changed the words of 14 of 36 texts and turned one
+    into its opposite ("şaşırtmamalı" -> "şaşırtmalı"). Whisper already writes
+    the punctuation and capitals, so only the hesitation sounds are left."""
+    def replace(match):
+        # Keep the comma or space that separated the words around the sound.
+        return match.group(1).rstrip() if match.end() < len(raw_text) else ""
+
+    text = _TURKISH_HESITATION_RE.sub(replace, raw_text)
+    if text == raw_text:
+        return raw_text
+    text = re.sub(r",(?=\s*[.?!,])", "", text).strip()
+    if not re.search(r"\w", text):
+        return raw_text
+    # Python turns "i" into "I", Turkish needs "İ".
+    return ("İ" if text[0] == "i" else text[0].upper()) + text[1:]
+
+
 STYLE_INSTRUCTIONS = {
     "professional": (
         "8. Additionally, rewrite this into a polished, professional tone "
@@ -205,6 +233,8 @@ def _check_listener(url: str) -> None:
 
 
 def clean_transcript(raw_text: str, config: dict, language: str | None = None) -> str:
+    if language == "tr":
+        return _clean_turkish(raw_text)
     base_url = _local_address(config["ollama_url"])
     _check_listener(base_url)
     url = f"{base_url}/api/generate"
@@ -238,5 +268,6 @@ def clean_transcript(raw_text: str, config: dict, language: str | None = None) -
         text = text.strip()
     except (AttributeError, TypeError) as exc:
         raise CleanupError(f"Ollama returned unexpected response shape: {exc}") from exc
+    text = _SEPARATOR_EDGES_RE.sub("", text).strip()
     text = _strip_added_wrapping_quotes(text, raw_text)
     return _strip_added_markdown(text, raw_text)

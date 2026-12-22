@@ -24,7 +24,10 @@ _LANGUAGE_NAME_TO_CODE = {"english": "en", "turkish": "tr"}
 # Known limitation: an annotation Whisper packs into the same segment as
 # real speech survives this. Every case seen so far has been its own
 # segment, so this stays conservative rather than guessing at the rest.
-_ARTIFACT_SEGMENT_RE = re.compile(r"^[\[(][^\[\]()]*[\])]$")
+#
+# "Altyazı M.K." is a subtitle credit from Whisper's training data: what fixed
+# Turkish writes when there is only noise.
+_ARTIFACT_SEGMENT_RE = re.compile(r"^(?:[\[(][^\[\]()]*[\])]|Altyazı M\.(?: ?K\.?)?)$")
 
 
 def _join_segment_text(segments) -> str:
@@ -54,12 +57,15 @@ INFERENCE_TIMEOUT_PER_AUDIO_SEC = 2
 
 GLOSSARY_PROMPT_MIN_SECS = 2.0
 
-# "auto" is narrowed to the two languages Dictify is for. A detection outside
-# them, or below this confidence, is re-run - see _resolve_auto_language.
-# Only the server path does this: whisper-cli's JSON carries no probabilities.
-SUPPORTED_AUTO_LANGUAGES = ("en", "tr")
+# "auto" is narrowed to the two languages Dictify is for - see _pick_auto_language.
+# Only the server path does this fully: whisper-cli's JSON carries no probabilities.
 AUTO_LANGUAGE_MIN_PROBABILITY = 0.8
-_last_confident_language: str | None = None
+TURKISH_TO_ENGLISH_MIN_RATIO = 0.1
+
+# The language probabilities only cover the first 30 s of audio, and a wrong first
+# guess means transcribing twice. Fine for a dictation, not for a long file.
+LANGUAGE_GUESS_MAX_SECS = 30.0
+_last_language = "en"  # only decides which language is tried first, never the result
 
 
 class TranscribeError(Exception):
@@ -146,32 +152,41 @@ def _is_glossary_echo(text: str, glossary) -> bool:
     return len(words) >= 2 and all(w in glossary_words for w in words)
 
 
-def _resolve_auto_language(payload: dict, detected: str) -> str | None:
-    """For language "auto": returns None when the detection can be trusted,
-    otherwise the language (en/tr) to re-run the clip in.
+def _language_code(name: str | None) -> str:
+    name = (name or "unknown").lower()
+    return _LANGUAGE_NAME_TO_CODE.get(name, name)
 
-    Short clips carry too little audio for Whisper's detector - live they
-    came back as Czech, and a 0.45 s "Evet." is "English" at p=0.66. Forcing
-    both languages and comparing confidence does NOT work: forced English
-    on Turkish speech is a confident *translation* ("Tamam, teşekkürler."
-    -> "Thank you.", avg_logprob -0.004). So an unsure clip goes to the
-    language last spoken with confidence (people dictate in runs of one
-    language), else the likelier of en/tr by the detector's own odds."""
-    global _last_confident_language
+
+def _pick_auto_language(payload: dict) -> str:
+    """For language "auto": "en" or "tr", from the detector's probabilities.
+
+    A confident detection is right. An unsure one leans to English: a short
+    "Evet." gives en 0.20, tr 0.03, and in English it comes out as "Amen.". Real
+    English gives Turkish almost nothing (en 0.60, tr 0.007), so the ratio tells
+    them apart, not the larger number. The languages spoken before don't count:
+    that turned a short Turkish answer after English dictations into English.
+    Comparing the confidence of both transcripts does NOT work: forced English on
+    Turkish speech is a confident translation."""
+    detected = _language_code(payload.get("detected_language") or payload.get("language"))
     probability = payload.get("detected_language_probability")
-    if detected in SUPPORTED_AUTO_LANGUAGES and (
+    if detected in ("en", "tr") and (
         probability is None or probability >= AUTO_LANGUAGE_MIN_PROBABILITY
     ):
-        _last_confident_language = detected
-        return None
-    if _last_confident_language:
-        return _last_confident_language
+        return detected
     odds = payload.get("language_probabilities") or {}
-    return max(SUPPORTED_AUTO_LANGUAGES, key=lambda code: odds.get(code, 0))
+    if odds.get("tr", 0) > TURKISH_TO_ENGLISH_MIN_RATIO * odds.get("en", 0):
+        return "tr"
+    return "en"
 
 
-def _post_inference(wav_path: str, base_url: str, language: str, prompt: str | None) -> dict:
+def _post_inference(
+    wav_path: str, base_url: str, language: str, prompt: str | None, detect: bool = False
+) -> dict:
     data = {"response_format": "verbose_json", "language": language}
+    if not detect:
+        # Without this the server works out the probabilities of all languages,
+        # which costs as much time as the transcription itself.
+        data["no_language_probabilities"] = "true"
     if prompt:
         data["prompt"] = prompt
     with open(wav_path, "rb") as f:
@@ -186,9 +201,22 @@ def _post_inference(wav_path: str, base_url: str, language: str, prompt: str | N
 
 
 def _transcribe_via_server(wav_path: str, base_url: str, config: dict) -> tuple[str, str]:
-    requested = config.get("language", "auto")
+    global _last_language
+    language = config.get("language", "auto")
     prompt = _glossary_prompt(wav_path, config)
-    payload = _post_inference(wav_path, base_url, requested, prompt)
+    if language == "auto":
+        # Language "auto" makes the server read the audio three times. A guess with
+        # the probabilities takes two, and one more only when the guess was wrong.
+        duration = _wav_duration_secs(wav_path)
+        guess = "auto" if duration and duration > LANGUAGE_GUESS_MAX_SECS else _last_language
+        payload = _post_inference(wav_path, base_url, guess, prompt, detect=True)
+        used = _language_code(payload.get("language")) if guess == "auto" else guess
+        language = _last_language = _pick_auto_language(payload)
+        if language != used:
+            payload = _post_inference(wav_path, base_url, language, prompt)
+    else:
+        payload = _post_inference(wav_path, base_url, language, prompt)
+
     # whisper-server's top-level "text" field is meant for human-readable
     # display and embeds literal newlines between (and sometimes mid-word
     # within) segments - e.g. "speech-to-\ntext transcription". Pasting that
@@ -197,29 +225,28 @@ def _transcribe_via_server(wav_path: str, base_url: str, config: dict) -> tuple[
     # like _parse_whisper_json already does for the subprocess path.
     text = _join_segment_text(payload.get("segments", []))
     if prompt and _is_glossary_echo(text, config.get("glossary")):
-        prompt = None
-        payload = _post_inference(wav_path, base_url, requested, prompt)
+        payload = _post_inference(wav_path, base_url, language, None)
         text = _join_segment_text(payload.get("segments", []))
-
-    language = payload.get("language", "unknown").lower()
-    language = _LANGUAGE_NAME_TO_CODE.get(language, language)
-    if requested == "auto":
-        rerun_language = _resolve_auto_language(payload, language)
-        if rerun_language:
-            payload = _post_inference(wav_path, base_url, rerun_language, prompt)
-            text = _join_segment_text(payload.get("segments", []))
-            language = rerun_language
     return text, language
 
 
 def _transcribe_via_subprocess(wav_path: str, config: dict) -> tuple[str, str]:
+    requested = config.get("language", "auto")
+    text, language = _run_whisper_cli(wav_path, config, requested)
+    if requested == "auto" and language not in ("en", "tr", "unknown"):
+        # Short Turkish is often taken for another language, short English is not.
+        text, language = _run_whisper_cli(wav_path, config, "tr")
+    return text, language
+
+
+def _run_whisper_cli(wav_path: str, config: dict, language: str) -> tuple[str, str]:
     with tempfile.TemporaryDirectory() as tmpdir:
         out_prefix = str(Path(tmpdir) / "out")
         cmd = [
             config["whisper_binary"],
             "-m", config["whisper_model_path"],
             "-f", wav_path,
-            "-l", config.get("language", "auto"),
+            "-l", language,
             "-np",
             "-oj",
             "-of", out_prefix,

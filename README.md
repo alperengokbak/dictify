@@ -116,6 +116,10 @@ Dictify plays a short system sound on every recording start ("Tink") and stop ("
 
 Language can be forced to Turkish or English (instead of per-utterance auto-detect) from the "Language" submenu. Cleanup tone can be set to Default, Professional, or Casual from the "Style" submenu.
 
+Auto-detect chooses between Turkish and English only, separately for every recording. In a test on 34 recordings with the language changing every time, it made exactly as many word errors as the right fixed language. It takes about 0.8 seconds longer, or 1.5 when the language just changed.
+
+Turkish text never goes to the cleanup model, and Style has no effect on it: the small local model damages correct Turkish. Only hesitation sounds ("ııı", "eee", "hmm") are removed; Whisper already writes the punctuation.
+
 ### Glossary
 
 `"glossary"` is a list of proper nouns and jargon you say often (names, project/tool names, etc.) that speech-to-text tends to mangle:
