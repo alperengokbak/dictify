@@ -18,7 +18,7 @@ from AppKit import (
 from audio import is_silent, record, save_wav
 from cleanup import CleanupError, clean_transcript
 from config import DEFAULT_CONFIG, load_config, save_config, secure_config_dir
-from feedback import CANCEL_SOUND, START_SOUND, STOP_SOUND, play_sound
+from feedback import CANCEL_SOUND, START_SOUND, STOP_SOUND, play_sound, warm_up
 from filetranscribe import FileTranscribeError, save_transcript, transcribe_file
 from history import append_entry, clear_history, load_history, write_view
 from hotkey import HotkeyListener
@@ -155,6 +155,8 @@ class DictateApp(rumps.App):
         ]
         self._refresh_all_checkmarks()
 
+        if self.config.get("sound_feedback_enabled", True):
+            warm_up()
         self._start_hotkey_listener()
         self._watch_accessibility()
 
