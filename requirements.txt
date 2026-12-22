@@ -17,7 +17,7 @@ pytest==9.1.1
 
 # Needed by the packages above
 altgraph==0.17.5
-certifi==2026.7.22
+certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.4.9
 idna==3.18
@@ -28,5 +28,5 @@ packaging==26.3
 pluggy==1.6.0
 pycparser==3.0
 Pygments==2.20.0
-setuptools==80.9.0
-urllib3==2.7.0
+setuptools==84.2.1
+urllib3==2.8.1
