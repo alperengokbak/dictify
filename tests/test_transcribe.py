@@ -667,9 +667,9 @@ def test_an_explicitly_chosen_language_is_never_rerun(tmp_path):
 
 # --- Glossary prompt leaking into short clips (2026-09-22) -----------------
 # Reproduced: a 1.7 s "Tamam, teşekkürler." with the glossary as the prompt
-# came back as "Code, Xcode, SwiftUI, Alperen Gökbak, DeepL, Arc".
+# came back as "Code, Xcode, SwiftUI, Jürgen Müller, DeepL, Arc".
 
-GLOSSARY_CONFIG = dict(CONFIG, glossary=["Claude Code", "Xcode", "SwiftUI", "Alperen Gökbak"])
+GLOSSARY_CONFIG = dict(CONFIG, glossary=["Claude Code", "Xcode", "SwiftUI", "Jürgen Müller"])
 
 
 def test_glossary_prompt_is_skipped_for_clips_under_two_seconds(tmp_path):
@@ -702,7 +702,7 @@ def test_output_that_only_echoes_the_glossary_is_rerun_without_the_prompt(tmp_pa
     (text, _language), sent = _run_server(
         tmp_path,
         [
-            _server_payload("Code, Xcode, SwiftUI, Alperen Gökbak", "english", 0.95),
+            _server_payload("Code, Xcode, SwiftUI, Jürgen Müller", "english", 0.95),
             _server_payload("Please open the project.", "english", 0.95),
         ],
         config=GLOSSARY_CONFIG,

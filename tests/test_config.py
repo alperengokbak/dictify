@@ -58,8 +58,8 @@ def test_undecodable_config_falls_back_to_defaults(tmp_path, monkeypatch):
     cfg_dir = tmp_path / "dictify"
     cfg_dir.mkdir(parents=True)
     cfg_path = cfg_dir / "config.json"
-    # "Gokbak" with the umlaut encoded as latin-1 - not decodable as UTF-8.
-    cfg_path.write_bytes(b'{"glossary": ["Alperen G\xf6kbak"]}')
+    # "Jurgen Muller" with the umlauts encoded as latin-1 - not decodable as UTF-8.
+    cfg_path.write_bytes(b'{"glossary": ["J\xfcrgen M\xfcller"]}')
     monkeypatch.setattr(config_module, "CONFIG_DIR", cfg_dir)
     monkeypatch.setattr(config_module, "CONFIG_PATH", cfg_path)
 

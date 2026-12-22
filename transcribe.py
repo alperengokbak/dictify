@@ -126,8 +126,8 @@ def _glossary_prompt(wav_path: str, config: dict) -> str | None:
     """The glossary as Whisper's prompt hint, or None. Skipped for clips
     shorter than GLOSSARY_PROMPT_MIN_SECS: with too little audio to anchor
     on, Whisper echoes the prompt instead of transcribing - a 1.7 s
-    "Tamam, teşekkürler." came back as "Code, Xcode, SwiftUI, Alperen
-    Gökbak, DeepL, Arc". An unreadable wav keeps the prompt (old behavior)."""
+    "Tamam, teşekkürler." came back as "Code, Xcode, SwiftUI, Jürgen
+    Müller, DeepL, Arc". An unreadable wav keeps the prompt (old behavior)."""
     glossary = config.get("glossary") or []
     if not glossary:
         return None

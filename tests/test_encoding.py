@@ -6,7 +6,7 @@ embedding host does not run the PEP 538 C-locale coercion that the standalone
 stays "C" and Python's default text encoding is ASCII - regardless of LANG.
 Every open()/read_text()/write_text() that relies on the ambient locale
 therefore works when launched from a terminal and blows up when launched from
-Finder. A single "Gokbak" with an umlaut in the glossary was enough to make
+Finder. A single "Muller" with an umlaut in the glossary was enough to make
 the app die at startup with a py2app "Launch error" dialog.
 
 The fix is to name the encoding explicitly at every text IO site. These tests
@@ -23,9 +23,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
 
-# "Alperen Gokbak" as it actually appears in the user's glossary - the exact
+# "Jurgen Muller" with umlauts in the glossary - the kind of
 # string that triggered the launch failure.
-NON_ASCII = "Alperen Gökbak"
+NON_ASCII = "Jürgen Müller"
 TURKISH_SENTENCE = "Bugün hava çok güzel."
 
 
