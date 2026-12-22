@@ -181,7 +181,7 @@ Loading the Whisper model takes a second or two, and paying that on every single
 
 The trade-off is memory: while that process is alive it holds the whole model, so expect roughly your model's size in extra RAM — about 1GB for the default turbo model. If you'd rather not have that sitting there between dictations, quit Dictify or just wait out the 10-minute idle timeout.
 
-Only Dictify can use the server. It listens on this Mac only, and every start gets a new random port and a new secret address, so a web page can't find it. Before sending a recording, Dictify checks that the program behind the port is the one it started itself, so no other program gets your voice. The server, `whisper-cli` and `ffmpeg` run without Dictify's Microphone and Accessibility permissions.
+Only Dictify can use the server. It listens on this Mac only, and every start gets a new random port and a new secret address, so a web page can't find it. Before sending a recording, Dictify checks that the program behind the port is the one it started itself, so no other program gets your voice. The server also runs in a macOS sandbox: it can read the chosen model but no other personal files, and it can't go online. The server, `whisper-cli` and `ffmpeg` run without Dictify's Microphone and Accessibility permissions.
 
 If the server can't be started for any reason, transcription quietly falls back to the original one-shot `whisper-cli` run — you lose the speed-up, not the feature. That fallback is noted in `~/Library/Logs/dictify.err.log` if you ever want to check whether it's happening.
 

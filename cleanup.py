@@ -1,4 +1,6 @@
 import re
+import subprocess
+from urllib.parse import urlsplit
 
 import requests
 
@@ -173,8 +175,39 @@ def build_cleanup_prompt(
     )
 
 
+def _local_address(url: str) -> str:
+    """"localhost" can also mean ::1, where another program could be waiting
+    while Ollama listens on 127.0.0.1. So local requests name the address."""
+    parts = urlsplit(url)
+    if parts.hostname != "localhost":
+        return url
+    return parts._replace(netloc=f"127.0.0.1:{parts.port or 80}").geturl()
+
+
+def _check_listener(url: str) -> None:
+    """Refuses a local Ollama that this account doesn't run: another account on
+    this Mac could take the port, read the dictation and choose the text that
+    gets pasted. Without root, lsof shows only our own programs."""
+    parts = urlsplit(url)
+    if parts.hostname not in ("127.0.0.1", "::1"):
+        return  # a server the user chose on another machine
+    port = parts.port or 80
+    try:
+        result = subprocess.run(
+            ["/usr/sbin/lsof", "-nP", "-Fn", f"-iTCP:{port}", "-sTCP:LISTEN"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CleanupError(f"can't check who runs Ollama: {exc}") from exc
+    host = "[::1]" if parts.hostname == "::1" else parts.hostname
+    if not {f"n{host}:{port}", f"n*:{port}"} & set(result.stdout.splitlines()):
+        raise CleanupError(f"no Ollama of this account on port {port}")
+
+
 def clean_transcript(raw_text: str, config: dict, language: str | None = None) -> str:
-    url = f"{config['ollama_url']}/api/generate"
+    base_url = _local_address(config["ollama_url"])
+    _check_listener(base_url)
+    url = f"{base_url}/api/generate"
     payload = {
         "model": config["ollama_model"],
         "prompt": build_cleanup_prompt(

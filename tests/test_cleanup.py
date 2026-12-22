@@ -7,6 +7,31 @@ import cleanup
 CONFIG = {"ollama_url": "http://localhost:11434", "ollama_model": "qwen2.5:3b"}
 
 
+@pytest.fixture(autouse=True)
+def lsof(monkeypatch):
+    """What lsof prints about the port: here our own Ollama."""
+    answer = Mock(return_value=Mock(stdout="p1\nf4\nn127.0.0.1:11434\n"))
+    monkeypatch.setattr(cleanup.subprocess, "run", answer)
+    return answer
+
+
+@pytest.mark.parametrize("listeners", ["", "p1\nf4\nn[::1]:11434\n", "p1\nf4\nn127.0.0.1:114345\n"])
+@patch("cleanup.requests.post")
+def test_nothing_is_sent_when_ollama_is_not_ours(mock_post, lsof, listeners):
+    lsof.return_value = Mock(stdout=listeners)
+    with pytest.raises(cleanup.CleanupError):
+        cleanup.clean_transcript("secret words", CONFIG)
+    mock_post.assert_not_called()
+
+
+@patch("cleanup.requests.post")
+def test_ollama_on_another_machine_is_the_users_choice(mock_post, lsof):
+    mock_post.return_value = Mock(json=lambda: {"response": "ok"})
+    cleanup.clean_transcript("ok", dict(CONFIG, ollama_url="http://192.0.2.5:11434"))
+    assert mock_post.call_args[0][0] == "http://192.0.2.5:11434/api/generate"
+    lsof.assert_not_called()
+
+
 def test_build_cleanup_prompt_includes_raw_text_and_language_instruction():
     prompt = cleanup.build_cleanup_prompt("ıı bugün şey kubernetis üzerinde çalıştım")
     assert "ıı bugün şey kubernetis üzerinde çalıştım" in prompt
@@ -142,7 +167,7 @@ def test_clean_transcript_sends_correct_request_and_parses_response(mock_post):
 
     assert result == "Bugün Kubernetes üzerinde çalıştım."
     called_args, called_kwargs = mock_post.call_args
-    assert called_args[0] == "http://localhost:11434/api/generate"
+    assert called_args[0] == "http://127.0.0.1:11434/api/generate"
     assert called_kwargs["json"]["model"] == "qwen2.5:3b"
     assert called_kwargs["json"]["stream"] is False
 

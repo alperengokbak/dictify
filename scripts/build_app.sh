@@ -25,6 +25,13 @@ fi
 # Python's own files from outside the app.
 cp -f "$APP/Contents/MacOS/Dictify" "$APP/Contents/MacOS/python"
 
+# The sound library is looked for in this folder first, before ~/lib and /usr/local/lib,
+# where another program could put its own version.
+mkdir -p "$APP/Contents/Frameworks"
+PORTAUDIO="$(find "$APP/Contents/Resources" -name libportaudio.dylib -type f | head -1)"
+[ -n "$PORTAUDIO" ] || { echo "libportaudio.dylib is missing from the app" >&2; exit 1; }
+cp -f "$PORTAUDIO" "$APP/Contents/Frameworks/libportaudio.dylib"
+
 IDENTITY="${DICTIFY_SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
   awk '/"(Developer ID Application|Apple Development): /{print $2; exit}')}"
 ENTITLEMENTS="$WORK/entitlements.plist"
@@ -53,6 +60,7 @@ codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dv --entitlements - "$APP" 2>&1)"
 grep -q 'flags=.*runtime' <<<"$SIGNATURE" || { echo "Hardened Runtime is missing" >&2; exit 1; }
 if grep -q 'get-task-allow' <<<"$SIGNATURE"; then echo "get-task-allow is set" >&2; exit 1; fi
-if find "$APP" -type l -exec readlink {} + | grep -q '^/'; then echo "The app links to files outside itself" >&2; exit 1; fi
+LINKS="$(find "$APP" -type l -exec readlink {} +)"
+if grep -q '^/' <<<"$LINKS"; then echo "The app links to files outside itself" >&2; exit 1; fi
 if [ -L "$APP/Contents/MacOS/python" ]; then echo "MacOS/python must not be a link" >&2; exit 1; fi
 echo "Built $APP"

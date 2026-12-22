@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import requests
 
@@ -31,8 +32,35 @@ HEALTH_CHECK_TIMEOUT_SECS = 3  # generous on purpose: a false negative here
 STATE_PATH = CONFIG_DIR / "whisper-server.json"
 
 
+# whisper-server can load another model on request, and "ps" shows its secret path
+# to every account on this Mac. So the server may only read system files, its own
+# program and the chosen model: a model file from someone else can't be opened.
+_SANDBOX = """(version 1)
+(allow default)
+(deny file-read-data)
+(allow file-read-data
+    (literal "/") (subpath "/usr") (subpath "/System") (subpath "/bin") (subpath "/dev")
+    (subpath "/Library/Apple") (subpath "/private/var/db") (subpath "/private/var/folders")
+    (subpath "/opt/homebrew") (subpath (param "PROGRAM_FOLDER")) (literal (param "MODEL")))
+(deny file-write*)
+(allow file-write* (subpath "/dev") (subpath "/private/var/folders"))
+(deny process-exec*)
+(allow process-exec* (literal (param "PROGRAM")))
+(deny network-outbound)
+"""
+
+
 class WhisperServerError(Exception):
     pass
+
+
+def _command(config: dict, port: int, secret: str) -> list[str]:
+    """sandbox-exec becomes whisper-server, so the pid stays the one we started."""
+    program = Path(config["whisper_server_binary"]).resolve()
+    model = Path(config["whisper_model_path"]).resolve()
+    return ["/usr/bin/sandbox-exec", "-D", f"PROGRAM={program}", "-D", f"PROGRAM_FOLDER={program.parent.parent}",
+            "-D", f"MODEL={model}", "-p", _SANDBOX,
+            str(program), "-m", str(model), "--host", HOST, "--port", str(port), "--request-path", f"/{secret}"]
 
 
 def _free_port() -> int:
@@ -156,10 +184,7 @@ def ensure_running(config: dict) -> str:
         try:
             _port = _free_port()
             _base_url = f"http://{HOST}:{_port}/{secret}"
-            _process = spawn.Process(
-                [config["whisper_server_binary"], "-m", config["whisper_model_path"],
-                 "--host", HOST, "--port", str(_port), "--request-path", f"/{secret}"],
-            )
+            _process = spawn.Process(_command(config, _port, secret))
         except OSError as exc:
             _last_failure_time = time.monotonic()
             raise WhisperServerError(f"failed to launch whisper-server: {exc}") from exc

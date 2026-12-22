@@ -2,6 +2,7 @@ import json
 import signal
 import subprocess
 import time as real_time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -86,8 +87,10 @@ def test_ensure_running_cold_starts_when_nothing_running():
     assert url == whisper_server._base_url and url.startswith("http://127.0.0.1:")
     mock_popen.assert_called_once()
     args = mock_popen.call_args[0][0]
-    assert args[0] == CONFIG["whisper_server_binary"]
-    assert "-m" in args and CONFIG["whisper_model_path"] in args
+    program = str(Path(CONFIG["whisper_server_binary"]).resolve())
+    assert args[0] == "/usr/bin/sandbox-exec" and f"PROGRAM={program}" in args
+    assert f"MODEL={CONFIG['whisper_model_path']}" in args  # the only model it may read
+    assert args[args.index(program):][:3] == [program, "-m", CONFIG["whisper_model_path"]]
 
 
 def test_ensure_running_raises_when_server_never_becomes_healthy(monkeypatch):
