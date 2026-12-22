@@ -1,8 +1,26 @@
+import tempfile
 import threading
 import wave
+from pathlib import Path
 
 import numpy as np
-import sounddevice as sd
+import objc
+from Foundation import NSURL
+
+# Apple's own recorder. It writes the file itself, so a busy Python can't lose
+# audio. PortAudio called Python 1,000 times a second (macOS logged about 30
+# dropouts a second), and it could hang forever while stopping.
+_avfoundation: dict = {}
+objc.loadBundle(
+    "AVFoundation", _avfoundation, bundle_path="/System/Library/Frameworks/AVFoundation.framework"
+)
+objc.registerMetaDataForSelector(
+    b"AVAudioRecorder", b"initWithURL:settings:error:",
+    {"arguments": {4: {"type_modifier": objc._C_OUT}}},
+)
+AVAudioRecorder = _avfoundation["AVAudioRecorder"]
+
+LEVEL_INTERVAL_SECS = 0.05
 
 
 def peak_dbfs(samples: np.ndarray) -> float:
@@ -45,21 +63,35 @@ def is_silent(
 def record(
     stop_event: threading.Event, sample_rate: int = 16000, on_chunk=None
 ) -> np.ndarray:
-    chunks = []
-
-    def callback(indata, frames, time_info, status):
-        chunks.append(indata.copy())
-        if on_chunk is not None:
-            on_chunk(peak_dbfs(indata.flatten()))
-
-    with sd.InputStream(
-        samplerate=sample_rate, channels=1, dtype="float32", callback=callback
-    ):
-        stop_event.wait()
-
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks, axis=0).flatten()
+    """Records until stop_event is set. on_chunk gets the level in dBFS, 20 times a second."""
+    settings = {
+        "AVFormatIDKey": int.from_bytes(b"lpcm", "big"),
+        "AVSampleRateKey": float(sample_rate),
+        "AVNumberOfChannelsKey": 1,
+        "AVLinearPCMBitDepthKey": 16,
+        "AVLinearPCMIsFloatKey": False,
+        "AVLinearPCMIsBigEndianKey": False,
+    }
+    with tempfile.TemporaryDirectory() as folder, objc.autorelease_pool():
+        path = str(Path(folder) / "recording.wav")
+        recorder, error = AVAudioRecorder.alloc().initWithURL_settings_error_(
+            NSURL.fileURLWithPath_(path), settings, None
+        )
+        if recorder is None:
+            raise RuntimeError(f"can't use the microphone: {error}")
+        recorder.setMeteringEnabled_(True)
+        if not recorder.record():
+            raise RuntimeError("the microphone did not start")
+        try:
+            while not stop_event.wait(LEVEL_INTERVAL_SECS):
+                if on_chunk is not None:
+                    recorder.updateMeters()
+                    on_chunk(recorder.peakPowerForChannel_(0))
+        finally:
+            recorder.stop()
+        with wave.open(path, "rb") as wav:
+            data = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+    return data.astype(np.float32) / 32768
 
 
 def save_wav(samples: np.ndarray, sample_rate: int, path: str) -> None:

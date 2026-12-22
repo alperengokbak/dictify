@@ -212,6 +212,13 @@ def _transcribe_via_server(wav_path: str, base_url: str, config: dict) -> tuple[
         payload = _post_inference(wav_path, base_url, guess, prompt, detect=True)
         used = _language_code(payload.get("language")) if guess == "auto" else guess
         language = _last_language = _pick_auto_language(payload)
+        odds = payload.get("language_probabilities") or {}
+        print(
+            f"Dictify: auto chose {language} for {duration or 0:.1f} s (detected "
+            f"{payload.get('detected_language')} {payload.get('detected_language_probability')}, "
+            f"tr {odds.get('tr', 0):.3f}, en {odds.get('en', 0):.3f})",
+            file=sys.stderr, flush=True,
+        )
         if language != used:
             payload = _post_inference(wav_path, base_url, language, prompt)
     else:

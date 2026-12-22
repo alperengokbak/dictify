@@ -32,7 +32,7 @@ Everything below is reference detail for each of these steps.
 ./install.sh
 ```
 
-This installs `whisper-cpp`, `ollama`, and `portaudio` via Homebrew, starts the Ollama service, pulls the `qwen2.5:3b` cleanup model, downloads the Whisper large-v3-turbo multilingual model, sets up a Python virtualenv with the required packages, builds `Dictify.app` and installs it to `/Applications`, and offers to set up launch-at-login. You don't need to separately do the manual build/install/launch-agent steps documented below — this one script does all of it.
+This installs `whisper-cpp`, `ollama`, and `ffmpeg` via Homebrew, starts the Ollama service, pulls the `qwen2.5:3b` cleanup model, downloads the Whisper large-v3-turbo multilingual model, sets up a Python virtualenv with the required packages, builds `Dictify.app` and installs it to `/Applications`, and offers to set up launch-at-login. You don't need to separately do the manual build/install/launch-agent steps documented below — this one script does all of it.
 
 ## Run
 

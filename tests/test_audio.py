@@ -1,27 +1,41 @@
 import threading
 
 import numpy as np
+import pytest
 
 import audio
-from audio import is_silent, peak_dbfs
+from audio import is_silent
 
 SR = 16000
 
 
-class _FakeInputStream:
-    """Stands in for sounddevice.InputStream: fires the callback with one
-    synthetic chunk as soon as the context manager is entered."""
+class _FakeRecorder:
+    """Stands in for AVAudioRecorder: writes ten samples when it stops."""
 
-    def __init__(self, **kwargs):
-        self._callback = kwargs["callback"]
+    starts = True
 
-    def __enter__(self):
-        fake_indata = np.full((10, 1), 0.5, dtype=np.float32)
-        self._callback(fake_indata, 10, None, None)
-        return self
+    @classmethod
+    def alloc(cls):
+        return cls()
 
-    def __exit__(self, *args):
-        return False
+    def initWithURL_settings_error_(self, url, settings, _error):
+        self.path, self.rate = url.path(), int(settings["AVSampleRateKey"])
+        return self, None
+
+    def setMeteringEnabled_(self, _on):
+        pass
+
+    def record(self):
+        return self.starts
+
+    def updateMeters(self):
+        pass
+
+    def peakPowerForChannel_(self, _channel):
+        return -12.5
+
+    def stop(self):
+        audio.save_wav(np.full(10, 0.5, dtype=np.float32), self.rate, self.path)
 
 
 def test_pure_silence_is_silent():
@@ -48,24 +62,29 @@ def test_burst_barely_above_noise_floor_is_silent():
     assert is_silent(samples, SR) is True
 
 
-def test_record_forwards_chunk_level_via_on_chunk(monkeypatch):
-    monkeypatch.setattr(audio.sd, "InputStream", _FakeInputStream)
-    captured_levels = []
-    stop_event = threading.Event()
-    stop_event.set()  # already set, so record() returns right after the fake chunk fires
+def test_record_returns_the_audio_and_reports_the_level(monkeypatch):
+    monkeypatch.setattr(audio, "AVAudioRecorder", _FakeRecorder)
+    levels, stop_event = [], threading.Event()
 
-    audio.record(stop_event, sample_rate=SR, on_chunk=captured_levels.append)
+    def on_chunk(level):
+        levels.append(level)
+        stop_event.set()
 
-    assert len(captured_levels) == 1
-    expected_level = peak_dbfs(np.full(10, 0.5, dtype=np.float32))
-    assert captured_levels[0] == expected_level
+    samples = audio.record(stop_event, sample_rate=SR, on_chunk=on_chunk)
+
+    assert levels == [-12.5]
+    assert samples.dtype == np.float32
+    np.testing.assert_allclose(samples, np.full(10, 0.5), atol=1e-3)
 
 
 def test_record_without_on_chunk_does_not_raise(monkeypatch):
-    monkeypatch.setattr(audio.sd, "InputStream", _FakeInputStream)
+    monkeypatch.setattr(audio, "AVAudioRecorder", _FakeRecorder)
     stop_event = threading.Event()
     stop_event.set()
+    assert audio.record(stop_event, sample_rate=SR).size == 10
 
-    samples = audio.record(stop_event, sample_rate=SR)
 
-    assert samples.size == 10
+def test_a_microphone_that_does_not_start_is_an_error(monkeypatch):
+    monkeypatch.setattr(audio, "AVAudioRecorder", type("_Dead", (_FakeRecorder,), {"starts": False}))
+    with pytest.raises(RuntimeError):
+        audio.record(threading.Event(), sample_rate=SR)

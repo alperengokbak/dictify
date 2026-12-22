@@ -23,7 +23,7 @@ OPTIONS = {
     "py2app": {
         "includes": COMPILED,
         "iconfile": "assets/AppIcon.icns",
-        "packages": ["_sounddevice_data", "certifi", "charset_normalizer", "numpy"],
+        "packages": ["certifi", "charset_normalizer", "numpy"],
         "excludes": ["pytest", "_pytest", "setuptools", "pip", "pkg_resources", "tkinter", "py2app"],
         "plist": {
             "CFBundleName": NAME,

@@ -2,7 +2,6 @@
 # Needs Python 3.11 to 3.14.
 rumps==0.4.0
 quickmachotkey==2025.7.28  # hotkey.py imports its private _MinimalHIToolbox module: test before raising
-sounddevice==0.5.5
 numpy==2.4.6
 requests==2.34.2
 pyobjc-core==12.2.1        # AppKit/Quartz bindings - preferences.py, waveform.py, paste.py, dictate.py

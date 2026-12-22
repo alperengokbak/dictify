@@ -6,8 +6,8 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "==> Installing Homebrew packages (whisper-cpp, ollama, portaudio, ffmpeg)"
-brew install whisper-cpp ollama portaudio ffmpeg
+echo "==> Installing Homebrew packages (whisper-cpp, ollama, ffmpeg)"
+brew install whisper-cpp ollama ffmpeg
 
 echo "==> Starting the Ollama background service"
 brew services start ollama
