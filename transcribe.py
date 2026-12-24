@@ -154,6 +154,22 @@ def _is_glossary_echo(text: str, glossary) -> bool:
     return len(words) >= 2 and all(w in glossary_words for w in words)
 
 
+# The same words again and again without a pause, as Whisper writes them when it is stuck.
+# People do say "I don't know, I don't know", so a short phrase needs four in a row and
+# a long one three. Single words ("no no no no") are left alone.
+_LOOP_RE = re.compile(
+    r"(?<!\S)(?:"
+    r"(?P<short>\S+(?:\s+\S+){1,4}?)(?:\s+(?P=short)){3,}"
+    r"|(?P<long>\S+(?:\s+\S+){5,39}?)(?:\s+(?P=long)){2,}"
+    r")(?!\S)"
+)
+
+
+def _collapse_loops(text: str) -> str:
+    """Keeps one of each phrase that Whisper repeated in a loop."""
+    return _LOOP_RE.sub(lambda m: m.group("short") or m.group("long"), text)
+
+
 def _language_code(name: str | None) -> str:
     name = (name or "unknown").lower()
     return _LANGUAGE_NAME_TO_CODE.get(name, name)
@@ -189,8 +205,15 @@ def _post_inference(
         # Without this the server works out the probabilities of all languages,
         # which costs as much time as the transcription itself.
         data["no_language_probabilities"] = "true"
+    # Whisper reads 30 s at a time and passes its last words on to the next part. When it
+    # repeats a sentence there, the repetition feeds itself: a pause in a long dictation
+    # gave the same sentence 24 times. With the glossary in front of every part this
+    # stopped, and names are right in all of them. Without a glossary nothing is passed on.
     if prompt:
         data["prompt"] = prompt
+        data["carry_initial_prompt"] = "true"
+    else:
+        data["max_context"] = "0"
     with open(wav_path, "rb") as f:
         resp = requests.post(
             f"{base_url}/inference",
@@ -236,7 +259,13 @@ def _transcribe_via_server(wav_path: str, base_url: str, config: dict) -> tuple[
     if prompt and _is_glossary_echo(text, config.get("glossary")):
         payload = _post_inference(wav_path, base_url, language, None)
         text = _join_segment_text(payload.get("segments", []))
-    return text, language
+    elif prompt and _LOOP_RE.search(text):
+        # Still stuck. The words said during a loop are lost, so listen once more
+        # without any text before it. Names can be wrong then, sentences are not.
+        print("Dictify: the text repeats itself, transcribing again", file=sys.stderr, flush=True)
+        payload = _post_inference(wav_path, base_url, language, None)
+        text = _join_segment_text(payload.get("segments", [])) or text
+    return _collapse_loops(text), language
 
 
 def _transcribe_via_subprocess(wav_path: str, config: dict) -> tuple[str, str]:
@@ -262,7 +291,9 @@ def _run_whisper_cli(wav_path: str, config: dict, language: str) -> tuple[str, s
         ]
         prompt = _glossary_prompt(wav_path, config)
         if prompt:
-            cmd += ["--prompt", prompt]
+            cmd += ["--prompt", prompt, "--carry-initial-prompt"]
+        else:
+            cmd += ["--max-context", "0"]
         try:
             result = spawn.run(cmd)
         except FileNotFoundError as exc:
@@ -276,6 +307,7 @@ def _run_whisper_cli(wav_path: str, config: dict, language: str) -> tuple[str, s
             raise TranscribeError("whisper-cli did not produce output JSON")
 
         try:
-            return _parse_whisper_json(json_path)
+            text, language = _parse_whisper_json(json_path)
+            return _collapse_loops(text), language
         except (KeyError, json.JSONDecodeError, OSError) as exc:
             raise TranscribeError(f"failed to parse whisper-cli output: {exc}") from exc

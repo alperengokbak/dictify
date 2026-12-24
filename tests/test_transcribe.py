@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 import wave
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -788,3 +789,66 @@ def test_the_glossary_prompt_ends_with_a_full_stop(tmp_path):
         tmp_path, [_server_payload("Open Xcode.", "english", 0.95)], config=GLOSSARY_CONFIG
     )
     assert sent[0]["prompt"] == "Claude Code, Xcode, SwiftUI, Jürgen Müller."
+
+
+# --- Whisper stuck in a loop (2026-12-24) -----------------------------------
+# Seen in history.jsonl: "I mean, there are more than one barracks." 24 times at the
+# end of a dictation of 106 s. Reproduced with `say` and pauses of some seconds.
+
+
+def test_the_glossary_goes_in_front_of_every_part_of_a_long_recording(tmp_path):
+    _result, sent = _run_server(
+        tmp_path, [_server_payload("Hello there.", "english", 0.99)], config=GLOSSARY_CONFIG
+    )
+    assert sent[0]["carry_initial_prompt"] == "true"
+    assert "max_context" not in sent[0]
+
+
+def test_without_a_glossary_no_text_is_passed_on_to_the_next_part(tmp_path):
+    _result, sent = _run_server(tmp_path, [_server_payload("Hello there.", "english", 0.99)])
+    assert sent[0]["max_context"] == "0"
+
+
+def test_a_looping_text_is_transcribed_again_without_any_text_before_it(tmp_path):
+    loop = "It works. " + "There are more than one barracks. " * 9
+    (text, _language), sent = _run_server(
+        tmp_path,
+        [
+            _server_payload(loop, "english", 0.99),
+            _server_payload("It works. There should be only one.", "english", 0.99),
+        ],
+        config=GLOSSARY_CONFIG,
+    )
+    assert text == "It works. There should be only one."
+    assert "prompt" not in sent[1] and sent[1]["max_context"] == "0"
+
+
+def test_a_loop_that_stays_is_cut_down_to_one(tmp_path):
+    loop = "It works. " + "There are more than one barracks. " * 9 + "Thank you."
+    (text, _language), sent = _run_server(
+        tmp_path, [_server_payload(loop, "english", 0.99)] * 2, config=GLOSSARY_CONFIG
+    )
+    assert text == "It works. There are more than one barracks. Thank you."
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize(
+    "spoken",
+    [
+        "I don't know, I don't know, I don't know, let me think.",
+        "No no no no no no, stop.",
+        "Very, very, very good. Very, very good.",
+        "Call me at 07 07 07 or 11 11 11 tomorrow.",
+        "Yani nasıl desem, yani nasıl desem, bilmiyorum.",
+        "We go home. We go home. Then we eat.",
+    ],
+)
+def test_what_people_really_repeat_is_kept(spoken):
+    assert transcribe._collapse_loops(spoken) == spoken
+
+
+def test_a_long_text_is_checked_quickly():
+    words = " ".join(f"word{i % 977} and" for i in range(20_000))
+    start = time.monotonic()
+    assert transcribe._collapse_loops(words) == words
+    assert time.monotonic() - start < 3
